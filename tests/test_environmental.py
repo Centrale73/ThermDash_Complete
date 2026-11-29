@@ -11,6 +11,17 @@ def test_unsupported_model_returns_not_estimated_not_zero():
     assert len(est.warnings) >= 1
 
 
+def test_supported_and_namespaced_models_return_real_ecologits_estimates():
+    est_oai = estimate_cloud_impact("openai", "gpt-4o-mini", output_tokens=300, input_tokens=1000)
+    assert est_oai.status == "estimated"
+    assert est_oai.energy_kwh is not None and est_oai.energy_kwh > 0.0
+    assert est_oai.wcf_liters is not None and est_oai.wcf_liters > 0.0
+
+    est_or = estimate_cloud_impact("openrouter", "anthropic/claude-opus-5.5", output_tokens=400, input_tokens=2000)
+    assert est_or.status == "estimated"
+    assert est_or.energy_kwh is not None and est_or.energy_kwh > 0.0
+
+
 def test_local_codecarbon_context_manager_returns_structured_result():
     with LocalCodeCarbonTracker(project_name="test_eval") as tracker:
         _ = sum(range(1000))

@@ -369,6 +369,7 @@ class N8nWorkflowAuditor:
                         model_name=model_name,
                         output_tokens=n_out,
                         request_latency_s=(latency / 1000.0) if latency else 1.0,
+                        input_tokens=n_in,
                     )
                     report.environmental_estimates.append({
                         "node_name": node_name,

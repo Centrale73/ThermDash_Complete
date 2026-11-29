@@ -27,11 +27,15 @@ def _get_raw_data(path: Path) -> dict:
     return _CACHE[key][1]
 
 
-def _strip_snapshot_suffix(model_id: str) -> str:
-    return re.sub(r"-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4})$", "", model_id)
+def _strip_provider_and_snapshot(model_id: str) -> tuple[str, str]:
+    """Return (provider_stripped, snapshot_stripped) variants of a model identifier."""
+    provider_stripped = model_id.split("/")[-1].strip() if "/" in model_id else model_id.strip()
+    snapshot_stripped = re.sub(r"-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4}|latest)$", "", provider_stripped)
+    return provider_stripped, snapshot_stripped
 
 
 def _build_constants(model_id: str, m: dict) -> EnergyConstants:
+    e_cache_raw = m.get("e_cache_read")
     return EnergyConstants(
         model=model_id,
         gpu=m["gpu"],
@@ -45,6 +49,7 @@ def _build_constants(model_id: str, m: dict) -> EnergyConstants:
         iqr_low=float(m.get("iqr_low", 0.52)),
         iqr_high=float(m.get("iqr_high", 1.94)),
         quantization=str(m.get("quantization", "fp16")),
+        e_cache_read=float(e_cache_raw) if e_cache_raw is not None else None,
     )
 
 
@@ -52,22 +57,26 @@ def lookup(
     model_id: str | None,
     path: Union[str, Path, None] = None,
 ) -> EnergyConstants:
-    """Look up EnergyConstants for a model identifier."""
-    if not model_id:
+    """Look up EnergyConstants for a model identifier (supports provider/model and date snapshots)."""
+    if not model_id or not str(model_id).strip():
         raise MissingEnergyConstantsError("Model identifier is empty or None")
 
+    raw_id = str(model_id).strip()
     json_path = Path(path) if path else _DEFAULT_ENERGY_JSON
     data = _get_raw_data(json_path)
     models = data.get("models", {})
 
-    if model_id in models:
-        return _build_constants(model_id, models[model_id])
+    if raw_id in models:
+        return _build_constants(raw_id, models[raw_id])
 
-    stripped = _strip_snapshot_suffix(model_id)
-    if stripped != model_id and stripped in models:
-        return _build_constants(model_id, models[stripped])
+    provider_stripped, snapshot_stripped = _strip_provider_and_snapshot(raw_id)
+    dot_variant = re.sub(r"(?<=\d)-(?=\d)", ".", snapshot_stripped)
+    hyphen_variant = re.sub(r"(?<=\d)\.(?=\d)", "-", snapshot_stripped)
+    for candidate in (provider_stripped, snapshot_stripped, dot_variant, hyphen_variant):
+        if candidate and candidate in models:
+            return _build_constants(raw_id, models[candidate])
 
-    model_lower = model_id.lower()
+    model_lower = snapshot_stripped.lower()
     matched_key = None
     longest_len = 0
     for key in models:
@@ -79,13 +88,13 @@ def lookup(
 
     if matched_key is not None:
         warnings.warn(
-            f"Fuzzy energy constants fallback: '{model_id}' matched '{matched_key}'",
+            f"Fuzzy energy constants fallback: '{raw_id}' matched '{matched_key}'",
             UserWarning,
             stacklevel=2,
         )
-        return _build_constants(model_id, models[matched_key])
+        return _build_constants(raw_id, models[matched_key])
 
-    raise MissingEnergyConstantsError(f"No energy constants found for model '{model_id}'")
+    raise MissingEnergyConstantsError(f"No energy constants found for model '{raw_id}'")
 
 
 def all_constants(path: Union[str, Path, None] = None) -> list[EnergyConstants]:

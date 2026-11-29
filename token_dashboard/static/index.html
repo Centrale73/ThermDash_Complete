@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ThermDash Complete — AI Efficiency &amp; n8n Audit Studio</title>
+  <title>ThermDash Complete — Agnostic AI Loss, Governance &amp; n8n Audit Studio</title>
   <style>
     :root {
       --bg: #0b101b;
@@ -46,10 +46,10 @@
     }
     .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
     .brand p { margin: 0; font-size: 12px; color: var(--muted); }
-    nav.tabs { display: flex; gap: 8px; }
+    nav.tabs { display: flex; gap: 8px; flex-wrap: wrap; }
     .tab-btn {
       background: var(--surface); color: var(--muted); border: 1px solid var(--border);
-      padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+      padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
       transition: all 0.15s ease;
     }
     .tab-btn:hover { color: var(--text); border-color: #3a4f7a; }
@@ -82,10 +82,10 @@
     }
     button.secondary:hover { border-color: var(--accent); }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px; }
     .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 14px; }
     .kpi .k-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi .k-val { font-size: 22px; font-weight: 750; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi .k-val { font-size: 21px; font-weight: 750; margin-top: 4px; font-variant-numeric: tabular-nums; }
     .kpi .k-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
     .bar-wrap {
       background: #0d1422; border: 1px solid var(--border); border-radius: 999px;
@@ -113,8 +113,9 @@
       background: #080d17; border: 1px solid var(--border); border-radius: 8px;
       padding: 12px; font-family: var(--mono); font-size: 12px; overflow-x: auto; margin: 0;
     }
-    .drop-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+    .drop-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; flex-wrap: wrap; }
     input[type="file"] { padding: 5px; font-size: 12px; }
+    .note-box { font-size: 12px; color: var(--muted); margin-top: 8px; }
   </style>
 </head>
 <body>
@@ -123,19 +124,153 @@
       <div class="brand-badge">TD</div>
       <div>
         <h1>ThermDash Complete</h1>
-        <p>Central 73 — n8n Workflow Audit, Operating Cost &amp; EcoLogits Environmental Layer</p>
+        <p>Central 73 — Agnostic Agent Telemetry Loss, n8n Audit, Law 25 Inventory &amp; EcoLogits Layer</p>
       </div>
     </div>
     <nav class="tabs">
-      <button class="tab-btn active" data-tab="audit">n8n Workflow Auditor</button>
+      <button class="tab-btn active" data-tab="telemetry">Agent &amp; Telemetry Loss Auditor</button>
+      <button class="tab-btn" data-tab="audit">n8n Workflow Auditor</button>
       <button class="tab-btn" data-tab="energy">Energy Calculator</button>
       <button class="tab-btn" data-tab="models">Model Energy Table</button>
     </nav>
   </header>
 
   <main>
+    <!-- TAB 0: Agnostic Agent & Telemetry Loss Auditor -->
+    <section id="tab-telemetry" class="panel active">
+      <div id="tel-error" class="error-box"></div>
+      <div class="card">
+        <div class="drop-row">
+          <h2 style="margin:0;">1. Agnostic AI Telemetry Input (Hermes, Claude Code, Clawdbot, Proxy JSONL, or n8n)</h2>
+          <button class="secondary" id="btn-load-hermes-sample">Load Hermes Invoice Benchmark Sample</button>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div class="drop-row">
+              <label for="tel-file" style="margin:0;">Audited Telemetry (.jsonl or .json)</label>
+              <input type="file" id="tel-file" accept=".jsonl,.json,application/json" style="width:auto;" />
+            </div>
+            <textarea id="tel-json" placeholder="Paste proxy telemetry.jsonl, Claude Code / Hermes session JSONL, or n8n JSON..."></textarea>
+          </div>
+          <div>
+            <div class="drop-row">
+              <label for="ref-tel-file" style="margin:0;">Matched Reference Telemetry (optional .jsonl/.json)</label>
+              <input type="file" id="ref-tel-file" accept=".jsonl,.json,application/json" style="width:auto;" />
+            </div>
+            <textarea id="ref-tel-json" placeholder="Optional: paste optimized agent JSONL or deterministic n8n JSON to auto-derive x_ref..."></textarea>
+          </div>
+        </div>
+        <div class="form-grid" style="margin-top:14px;">
+          <div>
+            <label for="tel-name">Audit Name</label>
+            <input type="text" id="tel-name" value="Hermes Invoice Reconciliation" />
+          </div>
+          <div>
+            <label for="tel-ref-cost">Ref Cost / Accepted Outcome ($)</label>
+            <input type="number" id="tel-ref-cost" placeholder="auto or e.g. 0.015" min="0" step="0.0001" />
+          </div>
+          <div>
+            <label for="tel-ref-energy">Ref Energy / Accepted Outcome (J)</label>
+            <input type="number" id="tel-ref-energy" placeholder="auto or e.g. 60.0" min="0" step="0.1" />
+          </div>
+          <div>
+            <label for="tel-failed">Failed Task IDs (comma-sep)</label>
+            <input type="text" id="tel-failed" placeholder="e.g. inv_02,inv_05" />
+          </div>
+          <div>
+            <label for="tel-ref-label">Reference Baseline Label</label>
+            <input type="text" id="tel-ref-label" placeholder="validated_baseline" />
+          </div>
+          <div>
+            <label for="tel-monthly">Monthly Tasks (PDF Projection)</label>
+            <input type="number" id="tel-monthly" value="1000" min="1" />
+          </div>
+        </div>
+        <p class="note-box">
+          Computes outcome-conditioned financial loss (<code>L_C</code>) and energy loss (<code>L_E</code>) independently via
+          <code>Delta_X = X_failure + (X_success - S * x_ref)</code>. Negative deltas indicate the audited workflow beat the reference.
+        </p>
+        <div class="btn-row">
+          <button class="primary" id="btn-run-tel">Run Baseline-Loss Audit</button>
+          <button class="secondary" id="btn-tel-pdf" disabled>Download Executive Loss PDF</button>
+          <button class="secondary" id="btn-tel-csv" disabled>Download Law 25 Inventory CSV</button>
+          <button class="secondary" id="btn-tel-json" disabled>Download Full Audit JSON</button>
+        </div>
+      </div>
+
+      <div id="tel-results" style="display:none;">
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="k-label">Accepted Outcomes (S / N)</div>
+            <div class="k-val" id="tel-k-acc">—</div>
+            <div class="k-sub" id="tel-k-calls">—</div>
+          </div>
+          <div class="kpi">
+            <div class="k-label">Financial Spend Delta (L_C)</div>
+            <div class="k-val" id="tel-k-cost">—</div>
+            <div class="k-sub" id="tel-k-cost-sub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="k-label">Estimated Energy Delta (L_E)</div>
+            <div class="k-val" id="tel-k-energy">—</div>
+            <div class="k-sub" id="tel-k-energy-sub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="k-label">EcoLogits Cloud Impact</div>
+            <div class="k-val" id="tel-k-eco">—</div>
+            <div class="k-sub" id="tel-k-eco-sub">—</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Outcome-Conditioned Loss Partition (Financial vs. Energy Strictly Separated)</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Resource</th>
+                  <th>Total Observed (X_total)</th>
+                  <th>Reference (S * x_ref)</th>
+                  <th>Failed Attempts (X_failure)</th>
+                  <th>Excess on Success</th>
+                  <th>Net Delta (Delta_X)</th>
+                  <th>Loss Share (L_X)</th>
+                </tr>
+              </thead>
+              <tbody id="tel-partition-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Governance, Privacy &amp; Reliability Flags</h3>
+            <ul class="flag-list" id="tel-flags"></ul>
+          </div>
+          <div class="card">
+            <h3>Model &amp; Provider Attribution</h3>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Provider</th>
+                    <th>Model</th>
+                    <th>Calls</th>
+                    <th>In / Cache / Out</th>
+                    <th>Cost</th>
+                    <th>Energy</th>
+                  </tr>
+                </thead>
+                <tbody id="tel-models-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB 1: n8n Workflow Auditor -->
-    <section id="tab-audit" class="panel active">
+    <section id="tab-audit" class="panel">
       <div id="audit-error" class="error-box"></div>
       <div class="card">
         <div class="drop-row">
@@ -252,7 +387,7 @@
     <section id="tab-energy" class="panel">
       <div id="energy-error" class="error-box"></div>
       <div class="card">
-        <h2>Thermodynamic Efficiency Calculator (Legacy Reference)</h2>
+        <h2>Per-Call Energy &amp; Legacy Efficiency Calculator</h2>
         <div class="form-grid">
           <div>
             <label for="calc-model">Model</label>
@@ -261,6 +396,10 @@
           <div>
             <label for="calc-in">Input Tokens</label>
             <input type="number" id="calc-in" value="1200" min="0" />
+          </div>
+          <div>
+            <label for="calc-cached">KV-Cached Input Tokens</label>
+            <input type="number" id="calc-cached" value="0" min="0" />
           </div>
           <div>
             <label for="calc-out">Output Tokens</label>
@@ -284,7 +423,7 @@
           </div>
         </div>
         <div class="btn-row">
-          <button class="primary" id="btn-calc-energy">Calculate Efficiency</button>
+          <button class="primary" id="btn-calc-energy">Calculate Energy</button>
         </div>
       </div>
 
@@ -297,17 +436,17 @@
             <div class="k-sub" id="e-iqr">—</div>
           </div>
           <div class="kpi">
-            <div class="k-label">Useful Work (W_useful)</div>
+            <div class="k-label">Decode Work (W_useful)</div>
             <div class="k-val" id="e-useful" style="color:var(--accent-2);">—</div>
             <div class="k-sub" id="e-hw">—</div>
           </div>
           <div class="kpi">
-            <div class="k-label">Efficiency (η)</div>
+            <div class="k-label">Decode Score (η)</div>
             <div class="k-val" id="e-eta">—</div>
-            <div class="k-sub">Useful / Total Input</div>
+            <div class="k-sub">Legacy Decode / Total Input</div>
           </div>
           <div class="kpi">
-            <div class="k-label">Waste / Heat Share</div>
+            <div class="k-label">Unallocated Share</div>
             <div class="k-val" id="e-waste" style="color:var(--warn);">—</div>
             <div class="k-sub" id="e-turns">—</div>
           </div>
@@ -324,7 +463,7 @@
     <section id="tab-models" class="panel">
       <div class="card">
         <div class="drop-row">
-          <h2 style="margin:0;">Energy Constants Reference (Quarantined Legacy Table)</h2>
+          <h2 style="margin:0;">Energy Constants Reference Table</h2>
           <input type="search" id="model-search" placeholder="Filter models or GPU..." style="max-width:260px;" />
         </div>
         <div style="overflow-x:auto; margin-top:10px;">
@@ -349,6 +488,18 @@
   </main>
 
   <script>
+    const HERMES_SAMPLE_JSONL = [
+      { task_id: "inv_01", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 2400, tokens_cached: 0, tokens_out: 380, latency_ms: 1420, pii_counts: { email: 1, phone: 1 } },
+      { task_id: "inv_01", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 3100, tokens_cached: 2048, tokens_out: 290, latency_ms: 1180, pii_counts: {} },
+      { task_id: "inv_01", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 3650, tokens_cached: 2800, tokens_out: 410, latency_ms: 1310, pii_counts: {} },
+      { task_id: "inv_02", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 2600, tokens_cached: 0, tokens_out: 520, latency_ms: 1650, pii_counts: { email: 2 } },
+      { task_id: "inv_02", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 3900, tokens_cached: 2200, tokens_out: 610, latency_ms: 1890, pii_counts: {} },
+      { task_id: "inv_02", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 4800, tokens_cached: 3400, tokens_out: 490, latency_ms: 1540, pii_counts: {} },
+      { task_id: "inv_02", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 5500, tokens_cached: 4200, tokens_out: 430, latency_ms: 1490, pii_counts: {} },
+      { task_id: "inv_03", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 2250, tokens_cached: 0, tokens_out: 340, latency_ms: 1240, pii_counts: { email: 1, ca_postal_code: 1 } },
+      { task_id: "inv_03", source_type: "proxy_jsonl", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o", tokens_in: 2950, tokens_cached: 1920, tokens_out: 360, latency_ms: 1190, pii_counts: {} }
+    ].map(x => JSON.stringify(x)).join("\n");
+
     const SAMPLE_WORKFLOW = {
       name: "Support Triage Agent",
       nodes: [
@@ -379,6 +530,7 @@
     };
 
     let lastAuditResult = null;
+    let lastTelResult = null;
     let allModels = [];
 
     document.querySelectorAll(".tab-btn").forEach(btn => {
@@ -414,9 +566,174 @@
         document.getElementById(targetTextareaId).value = await f.text();
       });
     }
+    bindFileInput("tel-file", "tel-json");
+    bindFileInput("ref-tel-file", "ref-tel-json");
     bindFileInput("wf-file", "wf-json");
     bindFileInput("exec-file", "exec-json");
 
+    // --- Tab 0: Agnostic Telemetry Auditor ---
+    document.getElementById("btn-load-hermes-sample").addEventListener("click", () => {
+      document.getElementById("tel-json").value = HERMES_SAMPLE_JSONL;
+      document.getElementById("ref-tel-json").value = "";
+      document.getElementById("tel-ref-cost").value = "0.0025";
+      document.getElementById("tel-ref-energy").value = "0.045";
+      document.getElementById("tel-failed").value = "inv_02";
+      document.getElementById("tel-ref-label").value = "n8n_deterministic_gpt4o_mini";
+      showError("tel-error", "");
+    });
+
+    function getTelPayload() {
+      const telText = document.getElementById("tel-json").value.trim();
+      if (!telText) throw new Error("Please paste telemetry JSON/JSONL or click 'Load Hermes Invoice Benchmark Sample'.");
+      return {
+        telemetry: telText,
+        reference_telemetry: document.getElementById("ref-tel-json").value.trim() || null,
+        audit_name: document.getElementById("tel-name").value.trim() || "Agent Telemetry Audit",
+        ref_cost_usd: document.getElementById("tel-ref-cost").value || null,
+        ref_energy_j: document.getElementById("tel-ref-energy").value || null,
+        failed_tasks: document.getElementById("tel-failed").value || "",
+        reference_label: document.getElementById("tel-ref-label").value.trim() || null,
+        monthly_tasks: Number(document.getElementById("tel-monthly").value || 1000),
+      };
+    }
+
+    document.getElementById("btn-run-tel").addEventListener("click", async () => {
+      showError("tel-error", "");
+      try {
+        const payload = getTelPayload();
+        const res = await fetch("/api/audit-telemetry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Telemetry audit failed");
+        lastTelResult = data;
+        renderTelAudit(data);
+      } catch (err) {
+        showError("tel-error", err.message);
+      }
+    });
+
+    function renderTelAudit(d) {
+      document.getElementById("tel-results").style.display = "block";
+      const lr = d.loss_report;
+      const c = d.financial_loss_usd;
+      const e = d.energy_loss_joules;
+      const eco = d.ecologits_summary || {};
+
+      document.getElementById("tel-k-acc").textContent = `${lr.accepted_outcomes} / ${lr.total_attempts} (${(lr.acceptance_rate * 100).toFixed(1)}%)`;
+      document.getElementById("tel-k-calls").textContent = `${lr.total_api_calls} API calls (${lr.calls_per_attempt.toFixed(1)} calls/task)`;
+
+      document.getElementById("tel-k-cost").textContent = `${c.delta_x >= 0 ? "+" : ""}$${Number(c.delta_x).toFixed(4)}`;
+      document.getElementById("tel-k-cost-sub").textContent = `L_C: ${(c.loss_fraction * 100).toFixed(1)}% of $${Number(c.x_total).toFixed(4)} (${d.cost_source})`;
+
+      document.getElementById("tel-k-energy").textContent = `${e.delta_x >= 0 ? "+" : ""}${Number(e.delta_x).toFixed(4)} J`;
+      const iqrTxt = (e.x_total_low != null && e.x_total_high != null)
+        ? `IQR: ${Number(e.x_total_low).toFixed(3)}–${Number(e.x_total_high).toFixed(3)} J`
+        : `L_E: ${(e.loss_fraction * 100).toFixed(1)}%`;
+      document.getElementById("tel-k-energy-sub").textContent = `L_E: ${(e.loss_fraction * 100).toFixed(1)}% · ${iqrTxt}`;
+
+      if (eco.status === "estimated" && eco.energy_kwh != null) {
+        document.getElementById("tel-k-eco").textContent = `${Number(eco.energy_kwh).toFixed(5)} kWh`;
+        document.getElementById("tel-k-eco-sub").textContent = `${Number(eco.gwp_kgco2eq || 0).toFixed(5)} kgCO2e · ${Number(eco.wcf_liters || 0).toFixed(4)} L H2O`;
+      } else {
+        document.getElementById("tel-k-eco").textContent = "Not estimated";
+        document.getElementById("tel-k-eco-sub").textContent = eco.warnings?.[0] || "Model unsupported in EcoLogits";
+      }
+
+      const partBody = document.getElementById("tel-partition-tbody");
+      partBody.innerHTML = `
+        <tr>
+          <td><strong>Financial API Spend (USD)</strong></td>
+          <td>$${Number(c.x_total).toFixed(5)}</td>
+          <td>$${Number(c.x_ref_total).toFixed(5)} ($${Number(c.x_ref_per_outcome).toFixed(5)}/ok)</td>
+          <td>$${Number(c.x_failure).toFixed(5)}</td>
+          <td>${c.excess_on_success >= 0 ? "+" : ""}$${Number(c.excess_on_success).toFixed(5)}</td>
+          <td><strong>${c.delta_x >= 0 ? "+" : ""}$${Number(c.delta_x).toFixed(5)}</strong></td>
+          <td>${(c.loss_fraction * 100).toFixed(2)}%</td>
+        </tr>
+        <tr>
+          <td><strong>Inference Energy (Joules)</strong></td>
+          <td>${Number(e.x_total).toFixed(4)} J</td>
+          <td>${Number(e.x_ref_total).toFixed(4)} J (${Number(e.x_ref_per_outcome).toFixed(4)} J/ok)</td>
+          <td>${Number(e.x_failure).toFixed(4)} J</td>
+          <td>${e.excess_on_success >= 0 ? "+" : ""}${Number(e.excess_on_success).toFixed(4)} J</td>
+          <td><strong>${e.delta_x >= 0 ? "+" : ""}${Number(e.delta_x).toFixed(4)} J</strong></td>
+          <td>${(e.loss_fraction * 100).toFixed(2)}%</td>
+        </tr>
+      `;
+
+      const flagsEl = document.getElementById("tel-flags");
+      flagsEl.innerHTML = "";
+      const appendFlagList = (arr, cls) => (arr || []).forEach(f => {
+        const li = document.createElement("li");
+        li.className = `flag-item ${cls}`;
+        li.textContent = f;
+        flagsEl.appendChild(li);
+      });
+      appendFlagList(d.red_flags, "flag-red");
+      appendFlagList(d.yellow_flags, "flag-yellow");
+      appendFlagList(d.green_flags, "flag-green");
+      if (!flagsEl.children.length) {
+        flagsEl.innerHTML = '<li class="flag-item flag-green">No governance or reliability flags triggered.</li>';
+      }
+
+      const modBody = document.getElementById("tel-models-tbody");
+      modBody.innerHTML = "";
+      (d.model_breakdown || []).forEach(m => {
+        const tr = document.createElement("tr");
+        const pill = m.is_cloud ? '<span class="pill cloud">Cloud</span>' : '<span class="pill local">Local</span>';
+        const costTxt = m.cost_usd != null ? `$${Number(m.cost_usd).toFixed(5)}` : "Not quantified";
+        const enTxt = m.energy_joules != null ? `${Number(m.energy_joules).toFixed(4)} J` : "Unmapped";
+        tr.innerHTML = `
+          <td>${escapeHtml(m.provider)} ${pill}</td>
+          <td><code>${escapeHtml(m.model)}</code></td>
+          <td>${m.api_calls}</td>
+          <td>${m.tokens_in} / ${m.tokens_cached_read} / ${m.tokens_out + m.tokens_reasoning}</td>
+          <td>${costTxt}</td>
+          <td>${enTxt}</td>
+        `;
+        modBody.appendChild(tr);
+      });
+
+      ["btn-tel-pdf", "btn-tel-csv", "btn-tel-json"].forEach(id => {
+        document.getElementById(id).disabled = false;
+      });
+    }
+
+    document.getElementById("btn-tel-csv").addEventListener("click", () => {
+      if (lastTelResult) downloadText("law25_agent_inventory.csv", lastTelResult.inventory_csv, "text/csv");
+    });
+    document.getElementById("btn-tel-json").addEventListener("click", () => {
+      if (lastTelResult) downloadText("agent_loss_audit.json", JSON.stringify(lastTelResult, null, 2), "application/json");
+    });
+    document.getElementById("btn-tel-pdf").addEventListener("click", async () => {
+      showError("tel-error", "");
+      try {
+        const payload = getTelPayload();
+        const res = await fetch("/api/audit-telemetry/pdf", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error || "PDF generation failed");
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "thermdash_agent_loss_report.pdf";
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        showError("tel-error", err.message);
+      }
+    });
+
+    // --- Tab 1: n8n Workflow Auditor ---
     document.getElementById("btn-load-sample").addEventListener("click", () => {
       document.getElementById("wf-json").value = JSON.stringify(SAMPLE_WORKFLOW, null, 2);
       document.getElementById("exec-json").value = JSON.stringify(SAMPLE_EXEC_LOG, null, 2);
@@ -572,12 +889,14 @@
       }
     });
 
+    // --- Tab 2: Energy Calculator ---
     document.getElementById("btn-calc-energy").addEventListener("click", async () => {
       showError("energy-error", "");
       try {
         const payload = {
           model: document.getElementById("calc-model").value,
           tokens_in: Number(document.getElementById("calc-in").value || 0),
+          cached_tokens: Number(document.getElementById("calc-cached").value || 0),
           tokens_out: Number(document.getElementById("calc-out").value || 0),
           reasoning_tokens: Number(document.getElementById("calc-reasoning").value || 0),
           rework_turns: Number(document.getElementById("calc-rework").value || 1),
@@ -627,12 +946,14 @@
         .filter(m => !q || m.model.toLowerCase().includes(q) || m.gpu.toLowerCase().includes(q))
         .forEach(m => {
           const tr = document.createElement("tr");
+          const prefill = Number(m.e_prefill ?? m.e_prefill_j ?? 0);
+          const decode = Number(m.e_decode ?? m.e_decode_j ?? 0);
           tr.innerHTML = `
             <td><code>${escapeHtml(m.model)}</code></td>
             <td>${escapeHtml(m.gpu)}</td>
             <td>${escapeHtml(m.quantization)}</td>
-            <td>${Number(m.e_prefill_j).toFixed(4)}</td>
-            <td>${Number(m.e_decode_j).toFixed(4)}</td>
+            <td>${prefill.toFixed(6)}</td>
+            <td>${decode.toFixed(6)}</td>
             <td>${m.is_reasoning ? "Yes" : "No"}</td>
             <td>${m.measured ? "Measured" : "Estimated"}</td>
             <td>${escapeHtml(m.source)}</td>

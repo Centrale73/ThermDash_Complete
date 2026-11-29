@@ -12,10 +12,16 @@ import threading
 from typing import Any
 import webbrowser
 
+from .agent_audit import AgentAuditReport, audit_telemetry
 from .energy_table import all_constants, lookup
-from .inventory import export_inventory_csv, export_inventory_json, inventory_from_n8n
+from .inventory import (
+    export_inventory_csv,
+    export_inventory_json,
+    inventory_from_agent_audit,
+    inventory_from_n8n,
+)
 from .n8n_audit import N8nWorkflowAuditor
-from .pdf_report import generate_audit_pdf
+from .pdf_report import generate_agent_audit_pdf, generate_audit_pdf
 from .thermodynamics import MissingEnergyConstantsError, efficiency
 
 _STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
@@ -37,6 +43,7 @@ def _calc_energy_payload(body: dict[str, Any]) -> dict[str, Any]:
         n_reasoning=int(body.get("reasoning_tokens", 0) or 0),
         rework_turns=max(1, int(body.get("rework_turns", 1) or 1)),
         latency_ms=latency_ms,
+        n_cached=int(body.get("cached_tokens", 0) or 0),
     )
     return {
         "model": c.model,
@@ -79,16 +86,59 @@ def _audit_n8n_report(body: dict[str, Any]):
     return report
 
 
+def _audit_telemetry_report(body: dict[str, Any]) -> AgentAuditReport:
+    telemetry_raw = body.get("telemetry")
+    if telemetry_raw is None or (isinstance(telemetry_raw, str) and not telemetry_raw.strip()):
+        raise ValueError("Missing 'telemetry' JSON/JSONL payload.")
+
+    ref_telemetry = body.get("reference_telemetry")
+    if isinstance(ref_telemetry, str) and not ref_telemetry.strip():
+        ref_telemetry = None
+
+    ref_e_raw = body.get("ref_energy_j")
+    ref_energy_j = float(ref_e_raw) if ref_e_raw not in (None, "", "null") else None
+
+    ref_c_raw = body.get("ref_cost_usd")
+    ref_cost_usd = float(ref_c_raw) if ref_c_raw not in (None, "", "null") else None
+
+    failed_raw = body.get("failed_tasks", "")
+    if isinstance(failed_raw, list):
+        failed_set = {str(x).strip() for x in failed_raw if str(x).strip()}
+    else:
+        failed_set = {s.strip() for s in str(failed_raw).split(",") if s.strip()}
+
+    dc_loc = str(body.get("datacenter_location") or "").strip() or None
+    ref_label = str(body.get("reference_label") or "").strip() or None
+    audit_name = str(body.get("audit_name") or "").strip() or "Agent Telemetry Audit"
+
+    return audit_telemetry(
+        source=telemetry_raw,
+        ref_energy_j=ref_energy_j,
+        ref_cost_usd=ref_cost_usd,
+        reference_telemetry=ref_telemetry,
+        failed_tasks=failed_set,
+        reference_label=ref_label,
+        audit_name=audit_name,
+        datacenter_location=dc_loc,
+        scan_pii=bool(body.get("scan_pii", True)),
+    )
+
+
 class ThermDashRequestHandler(BaseHTTPRequestHandler):
     """HTTP handler serving the ThermDash UI and JSON/PDF APIs."""
 
-    server_version = "ThermDashUI/1.0"
+    server_version = "ThermDashUI/2.0"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Suppress noisy per-request stderr logs unless debugging
         return
 
-    def _send_bytes(self, status: int, content_type: str, data: bytes, extra_headers: dict[str, str] | None = None) -> None:
+    def _send_bytes(
+        self,
+        status: int,
+        content_type: str,
+        data: bytes,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
@@ -170,8 +220,33 @@ class ThermDashRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/audit-telemetry":
+                report = _audit_telemetry_report(body)
+                items = inventory_from_agent_audit(report)
+                payload = report.to_dict()
+                payload["inventory"] = [asdict(i) for i in items]
+                payload["inventory_csv"] = export_inventory_csv(items)
+                payload["inventory_json"] = export_inventory_json(items)
+                self._send_json(HTTPStatus.OK, payload)
+                return
+
+            if path == "/api/audit-telemetry/pdf":
+                report = _audit_telemetry_report(body)
+                monthly_tasks = int(body.get("monthly_tasks", 1000) or 1000)
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    pdf_path = Path(tmpdir) / "thermdash_agent_loss_report.pdf"
+                    generate_agent_audit_pdf(report, pdf_path, monthly_tasks=monthly_tasks)
+                    pdf_bytes = pdf_path.read_bytes()
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    "application/pdf",
+                    pdf_bytes,
+                    {"Content-Disposition": 'attachment; filename="thermdash_agent_loss_report.pdf"'},
+                )
+                return
+
             self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown endpoint: {path}"})
-        except (ValueError, json.JSONDecodeError, MissingEnergyConstantsError) as exc:
+        except (ValueError, FileNotFoundError, json.JSONDecodeError, MissingEnergyConstantsError) as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:  # pragma: no cover - defensive fallback
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
