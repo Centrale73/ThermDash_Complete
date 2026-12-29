@@ -185,10 +185,44 @@
             <label for="tel-monthly">Monthly Tasks (PDF Projection)</label>
             <input type="number" id="tel-monthly" value="1000" min="1" />
           </div>
+          <div>
+            <label for="tel-sla">Interactive SLA (ms, optional)</label>
+            <input type="number" id="tel-sla" placeholder="e.g. 3000" min="0" step="100" />
+          </div>
+          <div>
+            <label for="tel-hourly-rate">Hourly Rate (USD) for People Hours</label>
+            <input type="number" id="tel-hourly-rate" value="45" min="0" step="1" />
+          </div>
+          <div>
+            <label for="tel-ops-h">Ops Hours / mo</label>
+            <input type="number" id="tel-ops-h" value="0" min="0" step="0.5" />
+          </div>
+          <div>
+            <label for="tel-eval-h">Eval Hours / mo</label>
+            <input type="number" id="tel-eval-h" value="0" min="0" step="0.5" />
+          </div>
+          <div>
+            <label for="tel-gov-h">Governance Hours / mo</label>
+            <input type="number" id="tel-gov-h" value="0" min="0" step="0.5" />
+          </div>
+          <div>
+            <label for="tel-data-usd">Data $ / mo</label>
+            <input type="number" id="tel-data-usd" value="0" min="0" step="1" />
+          </div>
+          <div>
+            <label for="tel-tools-usd">Tools $ / mo</label>
+            <input type="number" id="tel-tools-usd" value="0" min="0" step="1" />
+          </div>
+          <div>
+            <label for="tel-cap-usd">Reserved Capacity $ / mo</label>
+            <input type="number" id="tel-cap-usd" value="0" min="0" step="1" />
+          </div>
         </div>
         <p class="note-box">
           Computes outcome-conditioned financial loss (<code>L_C</code>) and energy loss (<code>L_E</code>) independently via
           <code>Delta_X = X_failure + (X_success - S * x_ref)</code>. Negative deltas indicate the audited workflow beat the reference.
+          Optional declared monthly fixed costs (reserved capacity, data, people hours, tools) produce the fully-loaded
+          cost per accepted task and its hidden-cost multiplier; these lines are client-declared estimates and never enter <code>L_C</code>/<code>L_E</code>.
         </p>
         <div class="btn-row">
           <button class="primary" id="btn-run-tel">Run Baseline-Loss Audit</button>
@@ -219,6 +253,16 @@
             <div class="k-label">EcoLogits Cloud Impact</div>
             <div class="k-val" id="tel-k-eco">—</div>
             <div class="k-sub" id="tel-k-eco-sub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="k-label">Effective Cost / Accepted Task</div>
+            <div class="k-val" id="tel-k-eff">—</div>
+            <div class="k-sub" id="tel-k-eff-sub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="k-label">Workload / Hidden-Cost Multiplier</div>
+            <div class="k-val" id="tel-k-wl">—</div>
+            <div class="k-sub" id="tel-k-wl-sub">—</div>
           </div>
         </div>
 
@@ -594,6 +638,14 @@
         failed_tasks: document.getElementById("tel-failed").value || "",
         reference_label: document.getElementById("tel-ref-label").value.trim() || null,
         monthly_tasks: Number(document.getElementById("tel-monthly").value || 1000),
+        sla_ms: document.getElementById("tel-sla").value || null,
+        hourly_rate: document.getElementById("tel-hourly-rate").value || 45,
+        ops_hours_monthly: document.getElementById("tel-ops-h").value || 0,
+        eval_hours_monthly: document.getElementById("tel-eval-h").value || 0,
+        governance_hours_monthly: document.getElementById("tel-gov-h").value || 0,
+        data_monthly_usd: document.getElementById("tel-data-usd").value || 0,
+        tools_monthly_usd: document.getElementById("tel-tools-usd").value || 0,
+        reserved_capacity_monthly_usd: document.getElementById("tel-cap-usd").value || 0,
       };
     }
 
@@ -641,6 +693,19 @@
         document.getElementById("tel-k-eco").textContent = "Not estimated";
         document.getElementById("tel-k-eco-sub").textContent = eco.warnings?.[0] || "Model unsupported in EcoLogits";
       }
+
+      const cs = d.cost_structure || {};
+      if (cs.effective_cost_per_accepted_task_usd != null) {
+        document.getElementById("tel-k-eff").textContent = `$${Number(cs.effective_cost_per_accepted_task_usd).toFixed(4)}`;
+        document.getElementById("tel-k-eff-sub").textContent = `sticker $${Number(cs.sticker_cost_per_accepted_task_usd).toFixed(4)} · outside-model share ${((cs.outside_model_share || 0) * 100).toFixed(1)}%`;
+      } else {
+        document.getElementById("tel-k-eff").textContent = "—";
+        document.getElementById("tel-k-eff-sub").textContent = "No accepted outcomes";
+      }
+      document.getElementById("tel-k-wl").textContent = (d.workload || "unclassified").toUpperCase();
+      document.getElementById("tel-k-wl-sub").textContent = (cs.hidden_cost_multiplier != null)
+        ? `hidden-cost multiplier ${Number(cs.hidden_cost_multiplier).toFixed(2)}× · declared fixed $${Number(cs.monthly_fixed_usd || 0).toFixed(2)}/mo`
+        : "declare fixed costs to compute multiplier";
 
       const partBody = document.getElementById("tel-partition-tbody");
       partBody.innerHTML = `

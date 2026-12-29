@@ -360,8 +360,122 @@ def generate_agent_audit_pdf(
     )
     story.append(loss_table)
 
-    # Section 2: Per-Model / Route Attribution
-    story.append(Paragraph("2. Model &amp; Provider Attribution Breakdown", st["h2"]))
+    # Section 1b: Workload classification & demand diagnostics
+    lat = report.latency_profile or {}
+    traf = report.traffic_profile or {}
+    diag_parts = [f"<b>Workload classification:</b> {escape(report.workload.upper())}"]
+    if lat.get("latency_p50_ms") is not None:
+        diag_parts.append(
+            f"<b>Latency p50/p95:</b> {lat.get('latency_p50_ms')}/{lat.get('latency_p95_ms')} ms"
+            + (f" (SLA {lat.get('sla_ms')} ms, {lat.get('accepted_tasks_over_sla')} accepted over)" if lat.get("sla_ms") else "")
+        )
+    if traf.get("peak_to_mean_ratio") is not None:
+        diag_parts.append(f"<b>Traffic peak/mean:</b> {traf.get('peak_to_mean_ratio')}x")
+    if report.total_tool_calls:
+        diag_parts.append(f"<b>Tool/data calls:</b> {report.data_calls_per_attempt:.1f} per task")
+    story.append(Paragraph(" &nbsp;|&nbsp; ".join(diag_parts), st["footnote"]))
+    story.append(Spacer(1, 4))
+
+    # Section 2: Fully-Loaded Cost per Accepted Task (Unit Economics)
+    story.append(Paragraph("2. Fully-Loaded Cost per Accepted Task (Unit Economics)", st["h2"]))
+    cs = report.cost_structure or {}
+    sticker = cs.get("sticker_cost_per_accepted_task_usd")
+    effective = cs.get("effective_cost_per_accepted_task_usd")
+    mult = cs.get("hidden_cost_multiplier")
+    fixed_m = float(cs.get("monthly_fixed_usd") or 0.0)
+    if cs and sticker is not None and effective is not None:
+        if fixed_m > 0:
+            story.append(
+                Paragraph(
+                    f"<b>Sticker (token layer):</b> ${sticker:.4f} per accepted task &nbsp;→&nbsp; "
+                    f"<b>Fully loaded:</b> ${effective:.4f} per accepted task &nbsp;|&nbsp; "
+                    f"<b>Hidden-cost multiplier:</b> {mult:.2f}x &nbsp;|&nbsp; "
+                    f"<b>Outside-model share:</b> {(cs.get('outside_model_share') or 0.0) * 100:.1f}%",
+                    st["body"],
+                )
+            )
+            fl = cs.get("fixed_lines_monthly") or {}
+            shares = cs.get("driver_shares") or {}
+            cost_rows = [
+                [
+                    Paragraph("Cost Line (monthly, USD)", st["cell_hdr"]),
+                    Paragraph("Monthly USD", st["cell_hdr"]),
+                    Paragraph("Share of Total", st["cell_hdr"]),
+                    Paragraph("Provenance", st["cell_hdr"]),
+                ],
+                [
+                    Paragraph("<b>Token variable (API spend)</b>", st["cell"]),
+                    Paragraph(f"${float(cs.get('monthly_token_usd') or 0.0):.4f}", st["cell"]),
+                    Paragraph(f"{(cs.get('token_share') or 0.0) * 100:.1f}%", st["cell"]),
+                    Paragraph("measured / priced telemetry", st["cell"]),
+                ],
+            ]
+            for key, label in (
+                ("reserved_capacity", "Reserved capacity (latency driver)"),
+                ("data", "Data (vector DB, storage, egress)"),
+                ("people", "People (ops + evaluation + governance hours)"),
+                ("tools", "Tools (monitoring, orchestration, subscriptions)"),
+            ):
+                val = float(fl.get(key) or 0.0)
+                if val <= 0:
+                    continue
+                cost_rows.append(
+                    [
+                        Paragraph(escape(label), st["cell"]),
+                        Paragraph(f"${val:.4f}", st["cell"]),
+                        Paragraph(f"{(shares.get(key) or 0.0) * 100:.1f}%", st["cell"]),
+                        Paragraph("declared client input", st["cell"]),
+                    ]
+                )
+            cost_rows.append(
+                [
+                    Paragraph("<b>Total monthly AI cost</b>", st["cell"]),
+                    Paragraph(f"<b>${float(cs.get('monthly_total_usd') or 0.0):.4f}</b>", st["cell"]),
+                    Paragraph("100.0%", st["cell"]),
+                    Paragraph(f"{cs.get('monthly_accepted_outcomes')} accepted tasks/mo", st["cell"]),
+                ]
+            )
+            cost_table = Table(cost_rows, colWidths=[3.0 * inch, 1.15 * inch, 1.05 * inch, 2.0 * inch])
+            cost_table.setStyle(
+                TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B263B")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                    ("PADDING", (0, 0), (-1, -1), 5),
+                ])
+            )
+            story.append(cost_table)
+            story.append(
+                Paragraph(
+                    "Fixed cost lines are <b>client-declared allocations (estimated)</b>, not measured; the token line "
+                    "is measured or priced telemetry. Loss fractions (L_C, L_E) above remain variable-layer metrics and "
+                    "exclude these fixed lines by construction.",
+                    st["footnote"],
+                )
+            )
+        else:
+            story.append(
+                Paragraph(
+                    f"<b>Sticker (token layer):</b> ${sticker:.4f} per accepted task. No fixed cost lines declared — "
+                    "effective cost equals sticker cost (hidden-cost multiplier 1.00x). Declare reserved capacity, data, "
+                    "people (ops/eval/governance hours) and tools to expose the fully-loaded cost per accepted task.",
+                    st["body"],
+                )
+            )
+            story.append(
+                Paragraph(
+                    "Build/training amortization and infrastructure dollarization are out of scope by decision "
+                    "(see docs/METHOD.md). Fixed cost lines are client-declared, not measured.",
+                    st["footnote"],
+                )
+            )
+    else:
+        story.append(Paragraph("Unit economics unavailable (no accepted outcomes in the audited window).", st["body"]))
+    story.append(Spacer(1, 4))
+
+    # Section 3: Per-Model / Route Attribution
+    story.append(Paragraph("3. Model &amp; Provider Attribution Breakdown", st["h2"]))
     m_rows = [[
         Paragraph("Provider", st["cell_hdr"]),
         Paragraph("Model", st["cell_hdr"]),
@@ -394,8 +508,8 @@ def generate_agent_audit_pdf(
     )
     story.append(m_table)
 
-    # Section 3: Governance, Privacy & Reliability Flags
-    story.append(Paragraph("3. Governance, Law 25 Discovery &amp; Reliability Diagnostics", st["h2"]))
+    # Section 4: Governance, Privacy & Reliability Flags
+    story.append(Paragraph("4. Governance, Law 25 Discovery &amp; Reliability Diagnostics", st["h2"]))
     if report.external_endpoints:
         ep_list = ", ".join(report.external_endpoints[:5])
         story.append(Paragraph(f"<b>External Endpoints Contacted:</b> {escape(ep_list)}", st["body"]))
@@ -406,8 +520,8 @@ def generate_agent_audit_pdf(
     for flag in report.green_flags:
         story.append(Paragraph(f"<b>[GREEN]</b> {escape(flag)}", st["body"]))
 
-    # Section 4: Mandatory Provenance & Grid-Region Footnote
-    story.append(Paragraph("4. Methodology &amp; Grid-Region Provenance", st["h2"]))
+    # Section 5: Mandatory Provenance & Grid-Region Footnote
+    story.append(Paragraph("5. Methodology &amp; Grid-Region Provenance", st["h2"]))
     story.append(
         Paragraph(
             "1) <b>Separate Accounting</b>: Financial loss (L_C) and energy loss (L_E) are calculated independently via "

@@ -18,6 +18,7 @@ from pathlib import Path
 import sys
 
 from token_dashboard.agent_audit import audit_telemetry
+from token_dashboard.cost_structure import CostStack
 from token_dashboard.energy_table import lookup
 from token_dashboard.inventory import (
     export_inventory_csv,
@@ -113,6 +114,17 @@ def cmd_audit_n8n(args: argparse.Namespace) -> int:
 
 def cmd_audit_telemetry(args: argparse.Namespace) -> int:
     failed = {s.strip() for s in args.failed_tasks.split(",") if s.strip()} if args.failed_tasks else set()
+    people_usd = (
+        (args.ops_hours_monthly + args.eval_hours_monthly + args.governance_hours_monthly)
+        * args.hourly_rate
+    )
+    fixed_costs = CostStack(
+        reserved_capacity_usd=args.reserved_capacity_monthly_usd,
+        data_usd=args.data_monthly_usd,
+        people_usd=people_usd,
+        tools_usd=args.tools_monthly_usd,
+        window_days=args.cost_window_days,
+    )
     report = audit_telemetry(
         source=args.log_file,
         ref_energy_j=args.ref_energy,
@@ -125,6 +137,9 @@ def cmd_audit_telemetry(args: argparse.Namespace) -> int:
         audit_name=args.name,
         datacenter_location=args.datacenter_location,
         scan_pii=not args.no_pii_scan,
+        fixed_costs=fixed_costs,
+        monthly_tasks=args.monthly_tasks,
+        sla_ms=args.sla_ms,
     )
     payload = report.to_dict()
 
@@ -184,6 +199,16 @@ def _add_telemetry_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--name", default=None, help="Human-readable audit title for PDF and Law 25 inventory")
     parser.add_argument("--datacenter-location", default=None, help="Optional EcoLogits ISO-3 datacenter country code")
     parser.add_argument("--monthly-tasks", type=int, default=1000, help="Monthly task volume for PDF projection")
+    # --- Fully-loaded cost per accepted task: client-declared monthly fixed cost lines ---
+    parser.add_argument("--cost-window-days", type=int, default=30, help="Billing window (days) the declared fixed costs refer to")
+    parser.add_argument("--reserved-capacity-monthly-usd", type=float, default=0.0, help="Declared USD/month for reserved/provisioned capacity (latency driver)")
+    parser.add_argument("--data-monthly-usd", type=float, default=0.0, help="Declared USD/month for vector DB, storage, egress")
+    parser.add_argument("--tools-monthly-usd", type=float, default=0.0, help="Declared USD/month for monitoring/orchestration/tool subscriptions")
+    parser.add_argument("--ops-hours-monthly", type=float, default=0.0, help="Declared monthly hours: prompt/system maintenance")
+    parser.add_argument("--eval-hours-monthly", type=float, default=0.0, help="Declared monthly hours: output evaluation/acceptance review")
+    parser.add_argument("--governance-hours-monthly", type=float, default=0.0, help="Declared monthly hours: governance/compliance upkeep")
+    parser.add_argument("--hourly-rate", type=float, default=45.0, help="Hourly rate (USD) applied to declared ops/eval/governance hours")
+    parser.add_argument("--sla-ms", type=float, default=None, help="Declared interactive latency SLA (ms); flagged for chat/agent workloads only")
     parser.add_argument("--no-pii-scan", action="store_true", help="Disable local PII pattern counting")
     parser.add_argument("--inventory-out", default=None, help="Export Law 25 tool inventory (.csv or .json)")
     parser.add_argument("--pdf-out", default=None, help="Export formatted executive baseline-loss PDF (.pdf)")

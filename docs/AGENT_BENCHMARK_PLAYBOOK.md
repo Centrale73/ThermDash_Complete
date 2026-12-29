@@ -57,3 +57,28 @@ python cli.py audit-telemetry ~/.hermes/state.db \
 - **Joint Agent Cost & Accuracy Evaluation**: Kapoor et al., *AI Agents That Matter* (2024), https://arxiv.org/abs/2407.01502
 - **Cloud Operational, Embodied & Water Impacts**: Rincé & Banse, *EcoLogits: Evaluating the Environmental Impacts of Generative AI*, JOSS (2025), https://github.com/genai-impact/ecologits
 - **Local Hardware Power Metering**: *CodeCarbon*, https://github.com/mlco2/codecarbon
+
+---
+
+## 4. Report D — Fully-Loaded Unit Economics (Sticker vs. Effective Cost per Accepted Task)
+
+Same benchmark telemetry as Reports A–C, plus client-declared monthly fixed cost lines:
+
+```bash
+python cli.py audit-telemetry hermes_benchmark.jsonl \
+  --monthly-tasks 2000 \
+  --ops-hours-monthly 6 --eval-hours-monthly 4 --governance-hours-monthly 1 --hourly-rate 55 \
+  --tools-monthly-usd 80 --data-monthly-usd 40 --reserved-capacity-monthly-usd 150 \
+  --sla-ms 4000 \
+  --pdf-out unit_economics_report.pdf
+```
+
+The report then carries, next to the baseline-loss table:
+
+- **Sticker cost per accepted task** (token layer) vs. **effective cost per accepted task** (fully loaded)
+- **Hidden-cost multiplier** = effective / sticker
+- **Outside-model share** = (people + tools) / total monthly AI cost
+- Workload classification (`chat`/`batch`/`agent`) and latency/traffic diagnostics
+
+Rules: all fixed lines are client-declared estimates; `L_C` and `L_E` remain variable-layer
+metrics; build amortization and infrastructure dollarization are out of scope (see `docs/METHOD.md`).

@@ -13,6 +13,7 @@ from typing import Any
 import webbrowser
 
 from .agent_audit import AgentAuditReport, audit_telemetry
+from .cost_structure import CostStack
 from .energy_table import all_constants, lookup
 from .inventory import (
     export_inventory_csv,
@@ -111,6 +112,32 @@ def _audit_telemetry_report(body: dict[str, Any]) -> AgentAuditReport:
     ref_label = str(body.get("reference_label") or "").strip() or None
     audit_name = str(body.get("audit_name") or "").strip() or "Agent Telemetry Audit"
 
+    def _num(key: str, default: float = 0.0) -> float:
+        raw = body.get(key)
+        if raw in (None, "", "null"):
+            return default
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return default
+
+    mt_raw = body.get("monthly_tasks")
+    monthly_tasks = int(float(mt_raw)) if mt_raw not in (None, "", "null") else None
+    sla_raw = body.get("sla_ms")
+    sla_ms = float(sla_raw) if sla_raw not in (None, "", "null") else None
+
+    hourly_rate = _num("hourly_rate", 45.0)
+    people_usd = (
+        _num("ops_hours_monthly") + _num("eval_hours_monthly") + _num("governance_hours_monthly")
+    ) * hourly_rate
+    fixed_costs = CostStack(
+        reserved_capacity_usd=_num("reserved_capacity_monthly_usd"),
+        data_usd=_num("data_monthly_usd"),
+        people_usd=people_usd,
+        tools_usd=_num("tools_monthly_usd"),
+        window_days=int(_num("cost_window_days", 30.0)) or 30,
+    )
+
     return audit_telemetry(
         source=telemetry_raw,
         ref_energy_j=ref_energy_j,
@@ -121,6 +148,9 @@ def _audit_telemetry_report(body: dict[str, Any]) -> AgentAuditReport:
         audit_name=audit_name,
         datacenter_location=dc_loc,
         scan_pii=bool(body.get("scan_pii", True)),
+        fixed_costs=fixed_costs,
+        monthly_tasks=monthly_tasks,
+        sla_ms=sla_ms,
     )
 
 

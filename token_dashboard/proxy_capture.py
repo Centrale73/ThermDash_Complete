@@ -172,6 +172,42 @@ def extract_sse_usage_and_model(sse_bytes: bytes) -> tuple[str | None, dict[str,
     return model, norm
 
 
+_OPENAI_TOOLCALL_ID_RE = re.compile(r'"id"\s*:\s*"call_[^"]*"')
+_ANTHROPIC_TOOL_USE_RE = re.compile(r'"type"\s*:\s*"tool_use"')
+
+
+def count_tool_calls(raw_resp: bytes, is_sse: bool) -> int:
+    """Best-effort count of tool calls emitted in a model response (body is not stored).
+
+    - OpenAI-compatible JSON: choices[].message.tool_calls length
+    - OpenAI-compatible SSE: each streamed tool call carries one `"id": "call_..."` in its
+      first delta chunk (counted via pattern)
+    - Anthropic JSON: content blocks of type `tool_use`
+    - Anthropic SSE: `content_block_start` with `"type": "tool_use"`
+
+    Heuristic counter for data-pull amplification, not a protocol parser.
+    """
+    text = raw_resp.decode("utf-8", errors="replace")
+    if not is_sse:
+        try:
+            obj = json.loads(text)
+        except json.JSONDecodeError:
+            return 0
+        if not isinstance(obj, dict):
+            return 0
+        total = 0
+        for choice in obj.get("choices") or []:
+            if isinstance(choice, dict):
+                msg = choice.get("message") or {}
+                if isinstance(msg, dict) and isinstance(msg.get("tool_calls"), list):
+                    total += len(msg["tool_calls"])
+        content = obj.get("content")
+        if isinstance(content, list):
+            total += sum(1 for blk in content if isinstance(blk, dict) and blk.get("type") == "tool_use")
+        return total
+    return len(_OPENAI_TOOLCALL_ID_RE.findall(text)) + len(_ANTHROPIC_TOOL_USE_RE.findall(text))
+
+
 @dataclass
 class ProxyConfig:
     upstream_url: str = "https://api.openai.com"
@@ -366,6 +402,8 @@ class TelemetryProxyHandler(BaseHTTPRequestHandler):
             model = str(res_json.get("model") or model_req)
             usage = extract_normalized_usage(res_json)
 
+        tool_calls_count = count_tool_calls(raw_resp, is_sse)
+
         record: dict[str, Any] = {
             "timestamp": round(time.time(), 3),
             "source_type": "proxy_jsonl",
@@ -380,6 +418,7 @@ class TelemetryProxyHandler(BaseHTTPRequestHandler):
             "tokens_cached_write": usage["tokens_cached_write"],
             "tokens_reasoning": usage["tokens_reasoning"],
             "latency_ms": latency_ms,
+            "tool_calls": tool_calls_count,
             "pii_counts": pii_counts,
         }
         if usage["explicit_cost_usd"] is not None:

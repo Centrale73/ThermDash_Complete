@@ -24,6 +24,7 @@ import re
 import sqlite3
 from typing import Any
 
+from .cost_structure import CostStack, cost_structure_audit
 from .energy_table import lookup as lookup_energy
 from .environmental import LocalEnergyMeasurement, estimate_cloud_impact
 from .n8n_audit import N8nWorkflowAuditor, REGULATORY_HINTS
@@ -61,6 +62,8 @@ class TelemetryEvent:
     explicit_cost_usd: float | None = None
     pii_counts: dict[str, int] = field(default_factory=dict)
     accepted: bool | None = None
+    timestamp: float | None = None  # epoch seconds (proxy JSONL); drives traffic profile
+    tool_calls: int = 0  # tool/data calls observed for this invocation
 
 
 @dataclass
@@ -85,6 +88,12 @@ class AgentAuditReport:
     yellow_flags: list[str] = field(default_factory=list)
     green_flags: list[str] = field(default_factory=list)
     datacenter_location: str | None = None
+    workload: str = "unclassified"  # chat | batch | agent | unclassified
+    cost_structure: dict[str, Any] = field(default_factory=dict)  # sticker vs fully-loaded cost/task
+    latency_profile: dict[str, Any] = field(default_factory=dict)  # p50/p95 per task attempt
+    traffic_profile: dict[str, Any] = field(default_factory=dict)  # demand variability from timestamps
+    total_tool_calls: int = 0
+    data_calls_per_attempt: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -471,6 +480,12 @@ def _events_from_records(records: list[dict[str, Any]], scan_pii: bool = False) 
         accepted_val: bool | None = rec.get("accepted") if isinstance(rec.get("accepted"), bool) else None
         calls = max(1, int(rec.get("api_calls", rec.get("runs", 1)) or 1))
         latency_ms = float(rec.get("latency_ms", rec.get("durationMs", 0.0)) or 0.0)
+        raw_ts = rec.get("timestamp", rec.get("ts"))
+        timestamp_val: float | None = None
+        if isinstance(raw_ts, (int, float)):
+            timestamp_val = float(raw_ts)
+        raw_tc = rec.get("tool_calls", rec.get("tool_call_count", 0))
+        tool_calls_val = max(0, int(raw_tc)) if isinstance(raw_tc, (int, float)) else 0
 
         events.append(
             TelemetryEvent(
@@ -490,10 +505,116 @@ def _events_from_records(records: list[dict[str, Any]], scan_pii: bool = False) 
                 explicit_cost_usd=explicit_cost,
                 pii_counts=pii_merged,
                 accepted=accepted_val,
+                timestamp=timestamp_val,
+                tool_calls=tool_calls_val,
             )
         )
 
     return events
+
+
+# ---------------------------------------------------------------------------
+# Workload classification and demand/latency profiles
+# ---------------------------------------------------------------------------
+
+
+def classify_workload(
+    total_attempts: int,
+    total_api_calls: int,
+    calls_per_attempt: float,
+    subagent_sessions_rolled_up: int = 0,
+    total_tool_calls: int = 0,
+) -> str:
+    """Classify an audited workload into chat | batch | agent | unclassified.
+
+    Signals already present in the telemetry:
+    - agent: multi-call attempts (calls_per_attempt > 1.5), delegated subagents, or tool calls
+    - chat: single smooth call per attempt without delegation or tools
+    - batch: many single-call attempts where no chat-style single-user session is identifiable
+    - unclassified: too little signal
+
+    The classification drives which cost drivers the report emphasizes (IBM driver set):
+    chat -> inference + latency + traffic; batch -> total inference + infrastructure;
+    agent -> inference x steps + data + tools.
+    """
+    if total_attempts <= 0:
+        return "unclassified"
+    if calls_per_attempt > 1.5 or subagent_sessions_rolled_up > 0 or total_tool_calls > 0:
+        return "agent"
+    if calls_per_attempt <= 1.25:
+        # Distinguish chat from batch by volume shape: batch shows many distinct task ids
+        # each with a single call and no delegated lineage.
+        if total_attempts >= 3:
+            return "batch"
+        return "chat"
+    return "unclassified"
+
+
+def _percentile(values: list[float], pct: float) -> float | None:
+    """Linear-interpolated percentile on a sorted copy; None for empty input."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    k = (len(ordered) - 1) * (pct / 100.0)
+    lo = int(k)
+    hi = min(lo + 1, len(ordered) - 1)
+    frac = k - lo
+    return ordered[lo] + (ordered[hi] - ordered[lo]) * frac
+
+
+def build_latency_profile(
+    per_task_latency_ms: list[float],
+    accepted_latencies_ms: list[float],
+    sla_ms: float | None = None,
+    workload: str = "unclassified",
+) -> dict[str, Any]:
+    """p50/p95 latency across attempts, with an SLA comparison when a tier is declared."""
+    all_p50 = _percentile(per_task_latency_ms, 50.0)
+    all_p95 = _percentile(per_task_latency_ms, 95.0)
+    acc_p50 = _percentile(accepted_latencies_ms, 50.0)
+    acc_p95 = _percentile(accepted_latencies_ms, 95.0)
+    above_sla = None
+    if sla_ms is not None and accepted_latencies_ms:
+        above_sla = sum(1 for v in accepted_latencies_ms if v > sla_ms)
+    return {
+        "tasks_with_latency": len(per_task_latency_ms),
+        "latency_p50_ms": round(all_p50, 2) if all_p50 is not None else None,
+        "latency_p95_ms": round(all_p95, 2) if all_p95 is not None else None,
+        "accepted_latency_p50_ms": round(acc_p50, 2) if acc_p50 is not None else None,
+        "accepted_latency_p95_ms": round(acc_p95, 2) if acc_p95 is not None else None,
+        "sla_ms": sla_ms,
+        "accepted_tasks_over_sla": above_sla,
+        "sla_applicable": workload in ("chat", "agent"),
+    }
+
+
+def build_traffic_profile(timestamps: list[float]) -> dict[str, Any]:
+    """Demand variability from event timestamps (epoch seconds).
+
+    Reports the peak-to-mean request ratio over active hour buckets: a high ratio means
+    peak-sized capacity sits largely unused off-peak (the traffic cost driver).
+    """
+    if not timestamps:
+        return {"status": "no_timestamps", "timestamped_events": 0}
+    span_s = max(timestamps) - min(timestamps)
+    buckets: dict[int, int] = defaultdict(int)
+    for t in timestamps:
+        buckets[int(t // 3600)] += 1
+    counts = list(buckets.values())
+    active_hours = len(counts)
+    peak = max(counts)
+    mean = sum(counts) / active_hours
+    return {
+        "status": "estimated_from_event_timestamps",
+        "timestamped_events": len(timestamps),
+        "span_hours": round(span_s / 3600.0, 2),
+        "active_hours": active_hours,
+        "requests_per_hour_mean": round(mean, 2),
+        "peak_hour_requests": peak,
+        "peak_to_mean_ratio": round(peak / mean, 2) if mean > 0 else None,
+    }
 
 
 def _load_n8n_as_events(
@@ -611,8 +732,16 @@ def audit_telemetry(
     local_measurement: LocalEnergyMeasurement | None = None,
     pricing_path: Path | None = None,
     energy_path: Path | None = None,
+    fixed_costs: CostStack | None = None,
+    monthly_tasks: int | None = None,
+    sla_ms: float | None = None,
 ) -> AgentAuditReport:
-    """Run an integral financial, energy/environmental, and governance loss audit."""
+    """Run an integral financial, energy/environmental, and governance loss audit.
+
+    `fixed_costs` optionally supplies client-declared monthly fixed cost lines
+    (reserved capacity, data, people, tools); with `monthly_tasks` this yields the
+    fully-loaded cost per accepted task alongside the token-layer sticker cost.
+    """
     failed = {t.strip() for t in (failed_tasks or set()) if t and t.strip()}
     pricing = load_pricing_models(pricing_path)
 
@@ -651,9 +780,11 @@ def audit_telemetry(
             "tokens_out": 0,
             "tokens_cached_read": 0,
             "tokens_reasoning": 0,
+            "tool_calls": 0,
             "accepted_override": None,
         }
     )
+    timestamps: list[float] = []
     model_agg: dict[tuple[str, str, bool], dict[str, Any]] = defaultdict(
         lambda: {
             "tokens_in": 0,
@@ -776,6 +907,9 @@ def audit_telemetry(
         t_slot["tokens_out"] += ev.tokens_out
         t_slot["tokens_cached_read"] += ev.tokens_cached_read
         t_slot["tokens_reasoning"] += ev.tokens_reasoning
+        t_slot["tool_calls"] += ev.tool_calls
+        if ev.timestamp is not None:
+            timestamps.append(ev.timestamp)
         if ev.accepted is False:
             t_slot["accepted_override"] = False
         elif ev.accepted is True and t_slot["accepted_override"] is None:
@@ -822,6 +956,7 @@ def audit_telemetry(
                 "cost_usd": round(vals["cost_usd"], 6),
                 "energy_joules": round(vals["energy_j"], 6),
                 "latency_ms": round(vals["latency_ms"], 2),
+                "tool_calls": vals["tool_calls"],
             }
         )
 
@@ -845,6 +980,37 @@ def audit_telemetry(
         ref_energy_per_outcome_j=ref_energy_j,
         ref_cost_per_outcome_usd=ref_cost_usd,
         reference_label=eff_ref_label,
+    )
+
+    # --- Workload classification (drives which cost drivers get emphasized) ---
+    total_tool_calls = sum(vals["tool_calls"] for vals in task_agg.values())
+    workload = classify_workload(
+        total_attempts=loss_report.total_attempts,
+        total_api_calls=loss_report.total_api_calls,
+        calls_per_attempt=loss_report.calls_per_attempt,
+        subagent_sessions_rolled_up=subagents_rolled,
+        total_tool_calls=total_tool_calls,
+    )
+
+    # --- Latency profile: p50/p95 per task attempt, with optional declared SLA ---
+    latency_profile = build_latency_profile(
+        per_task_latency_ms=[a.latency_ms for a in attempts if a.latency_ms > 0],
+        accepted_latencies_ms=[a.latency_ms for a in attempts if a.accepted and a.latency_ms > 0],
+        sla_ms=sla_ms,
+        workload=workload,
+    )
+
+    # --- Traffic profile: demand variability from proxy timestamps ---
+    traffic_profile = build_traffic_profile(timestamps)
+
+    # --- Fully-loaded unit economics: sticker vs effective cost per accepted task ---
+    effective_stack = fixed_costs if fixed_costs is not None else CostStack()
+    cost_struct = cost_structure_audit(
+        token_total_usd=loss_report.cost.x_total,
+        accepted_outcomes=loss_report.accepted_outcomes,
+        total_attempts=loss_report.total_attempts,
+        stack=effective_stack,
+        monthly_tasks=monthly_tasks,
     )
 
     # Determine unified cost_source label
@@ -899,6 +1065,33 @@ def audit_telemetry(
     if any(not is_c for (_, _, is_c) in model_agg):
         green_flags.append(
             "Local inference endpoints detected (reduces external API spend and cross-border transfer exposure; measure wall/GPU draw via CodeCarbon)."
+        )
+
+    # --- Workload-aware cost-driver diagnostics ---
+    data_calls_per_attempt = (
+        round(total_tool_calls / max(1, loss_report.total_attempts), 4) if total_tool_calls else 0.0
+    )
+    if workload == "agent" and total_tool_calls > 0:
+        yellow_flags.append(
+            f"Data-pull amplification: {data_calls_per_attempt:.1f} tool/data call(s) per task attempt — "
+            "data and tool costs are a dominant driver for agent workloads; declare --data-monthly-usd and "
+            "--tools-monthly-usd to price them."
+        )
+    if workload == "chat" and sla_ms is not None and latency_profile.get("accepted_tasks_over_sla"):
+        yellow_flags.append(
+            f"Interactive latency above declared SLA: {latency_profile['accepted_tasks_over_sla']} accepted task(s) "
+            f"over {sla_ms:.0f} ms (p95 {latency_profile.get('accepted_latency_p95_ms')} ms). "
+            "Smaller model tier or reserved capacity are the levers."
+        )
+    if workload == "batch" and sla_ms is not None:
+        green_flags.append(
+            "Batch workload: latency SLA not applicable — batch work can wait for spare capacity and run on cheaper infrastructure."
+        )
+    ptr = traffic_profile.get("peak_to_mean_ratio")
+    if ptr is not None and ptr >= 2.0:
+        yellow_flags.append(
+            f"Demand variability: peak-hour traffic is {ptr:.1f}x the active-hour mean — "
+            "peak-sized capacity sits idle off-peak (traffic cost driver)."
         )
 
     model_rows: list[dict[str, Any]] = []
@@ -959,6 +1152,12 @@ def audit_telemetry(
         yellow_flags=yellow_flags,
         green_flags=green_flags,
         datacenter_location=datacenter_location,
+        workload=workload,
+        cost_structure=cost_struct.to_dict(),
+        latency_profile=latency_profile,
+        traffic_profile=traffic_profile,
+        total_tool_calls=total_tool_calls,
+        data_calls_per_attempt=data_calls_per_attempt,
     )
 
 
